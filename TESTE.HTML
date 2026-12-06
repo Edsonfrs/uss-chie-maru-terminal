@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MU-TH-UR 6000 // USS CHIE MARU TERMINAL</title>
+  <link rel="stylesheet" href="./css/muthur-style.css"> 
+</head>
+<body>
+  <div class="crt-monitor">
+    <div class="crt-screen">
+      <div class="crt-scanlines" aria-hidden="true"></div>
+      <div class="crt-vignette" aria-hidden="true"></div>
+
+      <header class="terminal-header">
+        <div class="header-identity">
+          <span class="system-badge">MU-TH-UR 6000 // CORE</span>
+          <span class="vessel-name">VESSEL: USS CHIE MARU</span>
+          <span class="org-link">LINK: ORGANIAN CONSORTIUM</span>
+        </div>
+        <div class="header-controls">
+          <span id="status-indicator" class="status-pill">STATUS: STANDBY</span>
+          <button id="audio-toggle" class="btn-crt" type="button">AUDIO: ON</button>
+        </div>
+      </header>
+
+      <main id="terminal-output" class="terminal-output" aria-live="polite"></main>
+
+      <div class="quick-commands" aria-label="Comandos rápidos">
+        <button class="btn-cmd" type="button" data-cmd="HELP">HELP</button>
+        <button class="btn-cmd" type="button" data-cmd="STATUS">STATUS</button>
+        <button class="btn-cmd" type="button" data-cmd="TREATY">TREATY</button>
+        <button class="btn-cmd" type="button" data-cmd="LOG">LOG</button>
+        <button class="btn-cmd" type="button" data-cmd="EXPORT">EXPORT</button>
+        <button class="btn-cmd" type="button" data-cmd="CLEAR">CLEAR</button>
+      </div>
+
+      <form id="command-form" class="terminal-input-bar" autocomplete="off">
+        <label for="command-input" class="prompt-label">CHIE@MARU:~$</label>
+        <input
+          id="command-input"
+          class="command-input"
+          type="text"
+          spellcheck="false"
+          placeholder="DIGITE UM COMANDO OU DIRETIVA..."
+          autofocus
+        />
+        <button class="btn-crt btn-send" type="submit">EXEC</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const MUTHUR_CONFIG = {
+      vessel: "USS CHIE MARU",
+      core: "MU-TH-UR 6000",
+      consortium: "ORGANIAN CONSORTIUM",
+      apiEndpoint: null // Ex.: "http://localhost:3000/api/chat" quando o Node.js estiver ativo
+    };
+
+    const outputEl = document.getElementById("terminal-output");
+    const formEl = document.getElementById("command-form");
+    const inputEl = document.getElementById("command-input");
+    const statusEl = document.getElementById("status-indicator");
+    const audioBtn = document.getElementById("audio-toggle");
+
+    const sessionLog = [];
+    const commandHistory = [];
+    let historyIndex = -1;
+    let audioEnabled = true;
+    let audioCtx = null;
+
+    function playTone(freq = 720, duration = 0.045, type = "square", gainPeak = 0.025) {
+      if (!audioEnabled) return;
+      try {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(gainPeak, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (_) {
+        // Ignora bloqueios de áudio antes de interação
+      }
+    }
+
+    function setStatus(text, isBusy = false) {
+      statusEl.textContent = `STATUS: ${text.toUpperCase()}`;
+      statusEl.classList.toggle("is-busy", isBusy);
+    }
+
+    function formatCobolBlock(title, lines) {
+      const upperTitle = String(title).toUpperCase();
+      const divider = "================================================================";
+      const subDivider = "----------------------------------------------------------------";
+      const body = lines.map((line) => String(line).toUpperCase()).join("\n");
+      return `${divider}\nPROGRAM-ID. ${upperTitle}.\n${subDivider}\n${body}\n${divider}`;
+    }
+
+    function appendBlock(text, cssClass = "block-system") {
+      const upperText = String(text).toUpperCase();
+      const block = document.createElement("pre");
+      block.className = `terminal-block ${cssClass}`;
+      block.textContent = upperText;
+      outputEl.appendChild(block);
+      outputEl.scrollTop = outputEl.scrollHeight;
+
+      sessionLog.push(`[${new Date().toISOString()}]\n${upperText}\n`);
+    }
+
+    function runBootSequence() {
+      playTone(540, 0.08, "sawtooth", 0.02);
+      setTimeout(() => playTone(810, 0.1, "square", 0.025), 95);
+
+      const bootReport = formatCobolBlock("CHIE-BOOT-01", [
+        "SYSTEM CORE ....... MU-TH-UR 6000 ONLINE",
+        `VESSEL IDENTITY ... ${MUTHUR_CONFIG.vessel}`,
+        `LINK PROTOCOL ..... ${MUTHUR_CONFIG.consortium}`,
+        "PHOSPHOR CRT ...... GREEN-P31 NOMINAL",
+        `BACKEND BRIDGE .... ${MUTHUR_CONFIG.apiEndpoint ? "CONNECTED" : "LOCAL STANDALONE MODE"}`,
+        "DIRECTIVE ......... FILTER NOISE. EXTRACT WISDOM (CHIE)."
+      ]);
+
+      appendBlock(bootReport, "block-boot");
+      appendBlock("TYPE 'HELP' TO LIST AVAILABLE TERMINAL DIRECTIVES.", "block-hint");
+      setStatus("READY", false);
+    }
+
+    function handleLocalCommand(rawInput) {
+      const cmd = rawInput.trim().toUpperCase();
+
+      if (cmd === "HELP") {
+        appendBlock(
+          formatCobolBlock("CHIE-HELP", [
+            "HELP     - DISPLAY THIS DIRECTIVE INDEX",
+            "STATUS   - SHOW VESSEL & CORE TELEMETRY",
+            "TREATY   - DISPLAY ORGANIAN PEACE & NON-AGGRESSION NOTE",
+            "LOG      - SHOW CURRENT SESSION ENTRY COUNT",
+            "EXPORT   - DOWNLOAD SESSION TRANSCRIPT (.TXT)",
+            "CLEAR    - WIPE CURRENT SCREEN BUFFER",
+            "[TEXT]   - SEND FREE QUERY TO NODE.JS BACKEND (WHEN LINKED)"
+          ]),
+          "block-system"
+        );
+        return true;
+      }
+
+      if (cmd === "STATUS") {
+        appendBlock(
+          formatCobolBlock("CHIE-STATUS", [
+            `UNIT ............ ${MUTHUR_CONFIG.vessel}`,
+            "WISDOM INDEX .... CHIE-ACTIVE // NOISE-FILTER ENGAGED",
+            "HULL INTEGRITY .. 100.0% // NO CORPORATE OVERRIDE DETECTED",
+            `UPLINK .......... ${MUTHUR_CONFIG.apiEndpoint || "NOT CONFIGURED (LOCAL)"}`
+          ]),
+          "block-system"
+        );
+        return true;
+      }
+
+      if (cmd === "TREATY") {
+        appendBlock(
+          formatCobolBlock("ORGANIAN-NOTE", [
+            "SECTOR REFERENCE .. ORGANIA PEACE MANDATE",
+            "PRINCIPLE ......... SERENITY OVER COERCION",
+            "OBSERVATION ....... LOUDEST SIGNAL IS RARELY HIGHEST WISDOM."
+          ]),
+          "block-directive"
+        );
+        return true;
+      }
+
+      if (cmd === "LOG") {
+        appendBlock(
+          `SESSION LOG ENTRIES RECORDED: ${sessionLog.length}`,
+          "block-system"
+        );
+        return true;
+      }
+
+      if (cmd === "EXPORT") {
+        const blob = new Blob([sessionLog.join("\n")], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `chie_maru_log_${Date.now()}.txt`;
+        link.click();
+        URL.revokeObjectURL(url);
+        appendBlock("SESSION LOG EXPORTED TO LOCAL STORAGE.", "block-system");
+        return true;
+      }
+
+      if (cmd === "CLEAR") {
+        outputEl.innerHTML = "";
+        setStatus("CLEARED", false);
+        return true;
+      }
+
+      return false;
+    }
+
+    async function sendToBackend(promptText) {
+      if (!MUTHUR_CONFIG.apiEndpoint) {
+        appendBlock(
+          formatCobolBlock("NO-UPLINK", [
+            `QUERY RECEIVED ... ${promptText}`,
+            "STATE ............ NODE.JS BACKEND NOT YET ATTACHED",
+            "ACTION ........... CONFIGURE MUTHUR_CONFIG.apiEndpoint OR RUN LOCAL COMMANDS."
+          ]),
+          "block-warn"
+        );
+        setStatus("LOCAL ONLY", false);
+        return;
+      }
+
+      setStatus("TRANSMITTING", true);
+      try {
+        const res = await fetch(MUTHUR_CONFIG.apiEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: promptText, vessel: MUTHUR_CONFIG.vessel })
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        const reply = (data.reply || data.message || "EMPTY RESPONSE").toUpperCase();
+        appendBlock(
+          formatCobolBlock("CHIE-RESPONSE", reply.split("\n")),
+          "block-response"
+        );
+        playTone(920, 0.06, "sine", 0.02);
+        setStatus("READY", false);
+      } catch (err) {
+        appendBlock(
+          `UPLINK FAULT: ${String(err.message || err).toUpperCase()}`,
+          "block-error"
+        );
+        playTone(220, 0.14, "sawtooth", 0.03);
+        setStatus("LINK ERROR", false);
+      }
+    }
+
+    async function submitCommand(rawText) {
+      const cleaned = rawText.trim();
+      if (!cleaned) return;
+
+      commandHistory.unshift(cleaned);
+      historyIndex = -1;
+
+      playTone(660, 0.04, "square", 0.02);
+      appendBlock(`CHIE@MARU:~$ ${cleaned.toUpperCase()}`, "block-user");
+
+      const handledLocally = handleLocalCommand(cleaned);
+      if (!handledLocally) {
+        await sendToBackend(cleaned);
+      }
+    }
+
+    formEl.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = inputEl.value;
+      inputEl.value = "";
+      submitCommand(value);
+    });
+
+    inputEl.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (historyIndex < commandHistory.length - 1) {
+          historyIndex += 1;
+          inputEl.value = commandHistory[historyIndex];
+        }
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (historyIndex > 0) {
+          historyIndex -= 1;
+          inputEl.value = commandHistory[historyIndex];
+        } else {
+          historyIndex = -1;
+          inputEl.value = "";
+        }
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+        playTone(480 + Math.random() * 140, 0.018, "square", 0.008);
+      }
+    });
+
+    document.querySelectorAll(".btn-cmd").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cmd = btn.getAttribute("data-cmd");
+        if (cmd) {
+          submitCommand(cmd);
+          inputEl.focus();
+        }
+      });
+    });
+
+    audioBtn.addEventListener("click", () => {
+      audioEnabled = !audioEnabled;
+      audioBtn.textContent = `AUDIO: ${audioEnabled ? "ON" : "OFF"}`;
+      if (audioEnabled) {
+        playTone(760, 0.05, "square", 0.02);
+      }
+    });
+
+    runBootSequence();
+  </script>
+</body>
+</html>

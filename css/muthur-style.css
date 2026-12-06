@@ -1,0 +1,330 @@
+/* ==========================================================================
+       CRT PHOSPHOR DESIGN TOKENS & RESET
+       ========================================================================== */
+    :root {
+      --bg-void: #020602;
+      --bg-panel: #040d04;
+      --phosphor-bright: #33ff66;
+      --phosphor-mid: #22cc4d;
+      --phosphor-dim: #116626;
+      --phosphor-glow: rgba(51, 255, 102, 0.45);
+      --phosphor-glow-strong: rgba(51, 255, 102, 0.8);
+      --alert-phosphor: #99ff33;
+      --font-main: 'Share Tech Mono', 'Courier New', Courier, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-void);
+      color: var(--phosphor-bright);
+      font-family: var(--font-main);
+      text-transform: uppercase;
+      overflow: hidden;
+      user-select: text;
+      -webkit-font-smoothing: none;
+    }
+
+    /* ==========================================================================
+       CRT MONITOR CHASSIS, SCANLINES, VIGNETTE & FLICKER
+       ========================================================================== */
+    .crt-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at center, #061406 0%, #020602 85%, #000000 100%);
+      padding: 1rem 1.25rem;
+      overflow: hidden;
+      animation: crt-flicker 7s infinite;
+    }
+
+    /* Subtle Horizontal Scanlines */
+    .crt-scanlines {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%,
+        rgba(0, 0, 0, 0.36) 50%
+      );
+      background-size: 100% 4px;
+    }
+
+    /* CRT Edge Vignette & Glass Curvature Shadow */
+    .crt-vignette {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 51;
+      box-shadow:
+        inset 0 0 75px rgba(0, 0, 0, 0.92),
+        inset 0 0 22px rgba(51, 255, 102, 0.08);
+    }
+
+    @keyframes crt-flicker {
+      0%, 100% { opacity: 0.99; }
+      48% { opacity: 1; }
+      50% { opacity: 0.96; }
+      52% { opacity: 1; }
+      83% { opacity: 0.985; }
+      84% { opacity: 0.95; }
+      85% { opacity: 1; }
+    }
+
+    /* ==========================================================================
+       TOP SYSTEM HEADER BAR
+       ========================================================================== */
+    .sys-header {
+      flex-shrink: 0;
+      border-top: 2px solid var(--phosphor-bright);
+      border-bottom: 2px solid var(--phosphor-bright);
+      padding: 0.55rem 0;
+      margin-bottom: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      text-shadow: 0 0 6px var(--phosphor-glow);
+      box-shadow: 0 0 10px rgba(51, 255, 102, 0.12);
+    }
+
+    .sys-title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+
+    .sys-title {
+      font-size: clamp(1rem, 2.2vw, 1.35rem);
+      letter-spacing: 0.14em;
+      font-weight: normal;
+    }
+
+    .sys-subtitle {
+      font-size: clamp(0.72rem, 1.4vw, 0.85rem);
+      color: var(--phosphor-mid);
+      letter-spacing: 0.1em;
+    }
+
+    .sys-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.85rem;
+    }
+
+    .sys-status-badge {
+      padding: 0.25rem 0.55rem;
+      border: 1px solid var(--phosphor-mid);
+      color: var(--phosphor-mid);
+      letter-spacing: 0.08em;
+      font-size: 0.78rem;
+    }
+
+    .crt-btn {
+      background: transparent;
+      color: var(--phosphor-bright);
+      border: 1px solid var(--phosphor-bright);
+      font-family: var(--font-main);
+      font-size: 0.82rem;
+      padding: 0.3rem 0.7rem;
+      cursor: pointer;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-shadow: 0 0 6px var(--phosphor-glow);
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .crt-btn:hover, .crt-btn:focus {
+      background-color: var(--phosphor-bright);
+      color: var(--bg-void);
+      text-shadow: none;
+      outline: none;
+    }
+
+    /* ==========================================================================
+       MAIN TELETYPE OUTPUT STREAM (SCROLLABLE)
+       ========================================================================== */
+    .terminal-output {
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 0.5rem;
+      padding-bottom: 1.5rem;
+      font-size: clamp(0.9rem, 1.7vw, 1.08rem);
+      line-height: 1.48;
+      letter-spacing: 0.06em;
+      text-shadow: 0 0 6px var(--phosphor-glow);
+      scrollbar-width: thin;
+      scrollbar-color: var(--phosphor-mid) var(--bg-void);
+    }
+
+    .terminal-output::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .terminal-output::-webkit-scrollbar-track {
+      background: var(--bg-void);
+    }
+
+    .terminal-output::-webkit-scrollbar-thumb {
+      background: var(--phosphor-dim);
+      border: 1px solid var(--phosphor-mid);
+    }
+
+    .term-line {
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 1.48em;
+    }
+
+    .term-line.dim {
+      color: var(--phosphor-mid);
+    }
+
+    .term-line.user-echo {
+      margin-top: 0.85rem;
+      margin-bottom: 0.35rem;
+      color: var(--phosphor-bright);
+      text-shadow: 0 0 8px var(--phosphor-glow-strong);
+    }
+
+    .term-line.directive-alert {
+      color: var(--alert-phosphor);
+      text-shadow: 0 0 10px var(--phosphor-glow-strong);
+      animation: alert-pulse 1.4s infinite alternate;
+    }
+
+    @keyframes alert-pulse {
+      from { opacity: 0.82; }
+      to { opacity: 1; }
+    }
+
+    /* Solid & Dotted Horizontal Dividers */
+    .hr-solid {
+      border: none;
+      border-top: 1px solid var(--phosphor-bright);
+      margin: 0.55rem 0;
+      box-shadow: 0 0 6px var(--phosphor-glow);
+    }
+
+    .hr-double {
+      border: none;
+      border-top: 3px double var(--phosphor-bright);
+      margin: 0.65rem 0;
+      box-shadow: 0 0 6px var(--phosphor-glow);
+    }
+
+    .hr-dotted {
+      border: none;
+      border-top: 1px dashed var(--phosphor-mid);
+      margin: 0.45rem 0;
+    }
+
+    /* ==========================================================================
+       FIXED BOTTOM COMMAND PROMPT
+       ========================================================================== */
+    .prompt-footer {
+      flex-shrink: 0;
+      border-top: 2px solid var(--phosphor-bright);
+      padding-top: 0.65rem;
+      margin-top: 0.4rem;
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      background-color: var(--bg-void);
+    }
+
+    .prompt-prefix {
+      font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+      white-space: nowrap;
+      text-shadow: 0 0 8px var(--phosphor-glow-strong);
+    }
+
+    .input-wrapper {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+    }
+
+    .cmd-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--phosphor-bright);
+      font-family: var(--font-main);
+      font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-shadow: 0 0 7px var(--phosphor-glow);
+      caret-color: var(--phosphor-bright);
+      outline: none;
+    }
+
+    .cmd-input::placeholder {
+      color: var(--phosphor-dim);
+      opacity: 0.85;
+    }
+
+    .block-cursor {
+      display: inline-block;
+      width: 0.6em;
+      height: 1.15em;
+      background-color: var(--phosphor-bright);
+      box-shadow: 0 0 8px var(--phosphor-glow-strong);
+      animation: blink-cursor 1s steps(2, start) infinite;
+      pointer-events: none;
+      margin-left: 2px;
+    }
+
+    @keyframes blink-cursor {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    /* Quick Directive Bar for Mobile/Touch Convenience */
+    .quick-directives {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      padding-top: 0.5rem;
+      font-size: 0.75rem;
+    }
+
+    .quick-tag {
+      background: transparent;
+      border: 1px solid var(--phosphor-dim);
+      color: var(--phosphor-mid);
+      font-family: var(--font-main);
+      font-size: 0.74rem;
+      padding: 0.2rem 0.5rem;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .quick-tag:hover {
+      border-color: var(--phosphor-bright);
+      color: var(--phosphor-bright);
+      text-shadow: 0 0 5px var(--phosphor-glow);
+    }
+
+    @media (max-width: 640px) {
+      .crt-container {
+        padding: 0.65rem 0.75rem;
+      }
+      .sys-status-badge {
+        display: none;
+      }
+    }

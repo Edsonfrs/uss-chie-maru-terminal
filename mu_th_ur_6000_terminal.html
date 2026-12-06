@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MU/TH/UR 6000 // USS CHIE MARU - TERMINAL</title>
+  <!-- Google Fonts: Industrial Monospace Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/muthur-style.css"> 
+</head>
+<body>
+  <!-- CRT Optical Overlays -->
+  <div class="crt-scanlines" aria-hidden="true"></div>
+  <div class="crt-vignette" aria-hidden="true"></div>
+
+  <main class="crt-container" id="terminalChassis">
+    <!-- Top Mainframe Header -->
+    <header class="sys-header">
+      <div class="sys-title-group">
+        <h1 class="sys-title">MU/TH/UR 6000 // CORE</h1>
+        <div class="sys-subtitle">VESSEL: USS CHIE MARU REG. 061220261218</div>
+        <div class="sys-subtitle">ORGANIANS </div>
+      </div>
+      <div class="sys-controls">
+        <span class="sys-status-badge" id="nodeBridgeStatus">LINK STATUS: STANDBY</span>
+        <button type="button" class="crt-btn" id="audioToggleBtn" aria-pressed="false">AUDIO: OFF</button>
+      </div>
+    </header>
+
+    <!-- Scrollable Teletype Output Stream -->
+    <section
+      class="terminal-output"
+      id="terminalOutput"
+      role="log"
+      aria-live="polite"
+      aria-label="MU-TH-UR 6000 MAINFRAME OUTPUT"
+    ></section>
+
+    <!-- Fixed Bottom Command Prompt -->
+    <footer class="prompt-footer">
+      <label for="commandInput" class="prompt-prefix">INQUIRY&gt;</label>
+      <div class="input-wrapper">
+        <input
+          type="text"
+          id="commandInput"
+          class="cmd-input"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="ENTER DIRECTIVE OR QUERY..."
+          aria-label="COMMAND INPUT"
+        />
+        <span class="block-cursor" aria-hidden="true"></span>
+      </div>
+    </footer>
+
+    <!-- Touch / Quick Command Shortcuts -->
+    <nav class="quick-directives" aria-label="DIRECTIVE SHORTCUTS">
+      <button type="button" class="quick-tag" data-cmd="HELP">[HELP]</button>
+      <button type="button" class="quick-tag" data-cmd="STATUS">[STATUS]</button>
+      <button type="button" class="quick-tag" data-cmd="TREATY">[TREATY]</button>
+      <button type="button" class="quick-tag" data-cmd="LOG">[LOG]</button>
+      <button type="button" class="quick-tag" data-cmd="EXPORT">[EXPORT LOG]</button>
+      <button type="button" class="quick-tag" data-cmd="CLEAR">[CLEAR]</button>
+    </nav>
+  </main>
+
+  <script>
+    /**
+     * ==========================================================================
+     * MU/TH/UR 6000 MAINFRAME TERMINAL CONTROLLER
+     * Architecture designed for standalone browser execution with drop-in
+     * Node.js / LLM API backend coupling via `MUTHUR_CONFIG.apiEndpoint`.
+     * ==========================================================================
+     */
+    (function () {
+      'use strict';
+
+      /* ------------------------------------------------------------------------
+       * CONFIGURATION & SYSTEM STATE
+       * ------------------------------------------------------------------------ */
+      const MUTHUR_CONFIG = {
+        shipName: 'USS CHIE MARU',
+        registry: '061220261218',
+        interfaceVersion: 'CORE',
+        // Set to e.g. 'http://localhost:3000/api/muthur' when coupling Node.js backend
+        apiEndpoint: '/api/inquiry',
+        charDelayMs: 9,
+        lineDelayMs: 42
+      };
+
+      const state = {
+        audioEnabled: false,
+        audioCtx: null,
+        isPrinting: false,
+        awaitingOverrideAuth: false,
+        commandHistory: [],
+        historyIndex: -1,
+        sessionLog: []
+      };
+
+      /* ------------------------------------------------------------------------
+       * DOM REFERENCES
+       * ------------------------------------------------------------------------ */
+      const outputEl = document.getElementById('terminalOutput');
+      const inputEl = document.getElementById('commandInput');
+      const audioBtn = document.getElementById('audioToggleBtn');
+      const chassisEl = document.getElementById('terminalChassis');
+      const bridgeBadge = document.getElementById('nodeBridgeStatus');
+
+      if (MUTHUR_CONFIG.apiEndpoint) {
+        bridgeBadge.textContent = 'LINK: NODE-BRIDGE READY';
+      }
+
+      /* ------------------------------------------------------------------------
+       * PURE WEB AUDIO API SYNTHESIZER (NO EXTERNAL ASSETS)
+       * Generates subtle 1979 CRT / Teletype pulses
+       * ------------------------------------------------------------------------ */
+      function initAudioContext() {
+        if (!state.audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            state.audioCtx = new AudioContextClass();
+          }
+        }
+        if (state.audioCtx && state.audioCtx.state === 'suspended') {
+          state.audioCtx.resume();
+        }
+      }
+
+      function playTeletypeBlip(freq = 920, duration = 0.018, volume = 0.03) {
+        if (!state.audioEnabled || !state.audioCtx) return;
+        try {
+          const now = state.audioCtx.currentTime;
+          const osc = state.audioCtx.createOscillator();
+          const gain = state.audioCtx.createGain();
+
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(freq, now);
+
+          gain.gain.setValueAtTime(volume, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+          osc.connect(gain);
+          gain.connect(state.audioCtx.destination);
+
+          osc.start(now);
+          osc.stop(now + duration);
+        } catch (err) {
+          // Fail silently if audio hardware blocks playback
+        }
+      }
+
+      function playAlertTone() {
+        if (!state.audioEnabled || !state.audioCtx) return;
+        playTeletypeBlip(440, 0.14, 0.06);
+        setTimeout(() => playTeletypeBlip(330, 0.22, 0.06), 160);
+      }
+
+      audioBtn.addEventListener('click', () => {
+        state.audioEnabled = !state.audioEnabled;
+        if (state.audioEnabled) {
+          initAudioContext();
+          audioBtn.textContent = 'AUDIO: ON';
+          audioBtn.setAttribute('aria-pressed', 'true');
+          playTeletypeBlip(1100, 0.04, 0.04);
+        } else {
+          audioBtn.textContent = 'AUDIO: OFF';
+          audioBtn.setAttribute('aria-pressed', 'false');
+        }
+        inputEl.focus();
+      });
+
+      /* ------------------------------------------------------------------------
+       * TELETYPE / COBOL REPORT RENDERER
+       * ------------------------------------------------------------------------ */
+      function scrollToBottom() {
+        outputEl.scrollTop = outputEl.scrollHeight;
+      }
+
+      function appendDivider(type = 'solid') {
+        const hr = document.createElement('hr');
+        if (type === 'double') hr.className = 'hr-double';
+        else if (type === 'dotted') hr.className = 'hr-dotted';
+        else hr.className = 'hr-solid';
+        outputEl.appendChild(hr);
+        state.sessionLog.push(type === 'double'
+          ? '============================================================'
+          : '------------------------------------------------------------');
+        scrollToBottom();
+      }
+
+      function appendInstantLine(text, className = '') {
+        const div = document.createElement('div');
+        div.className = `term-line ${className}`.trim();
+        div.textContent = text;
+        outputEl.appendChild(div);
+        state.sessionLog.push(text);
+        scrollToBottom();
+      }
+
+      function generateReportId() {
+        const stamp = Date.now().toString().slice(-6);
+        const rand = Math.floor(100 + Math.random() * 900);
+        return `ORG-${stamp}-${rand}`;
+      }
+
+      function getCurrentTimestamp() {
+        const now = new Date();
+        return now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
+      }
+
+      /**
+       * Prints an array of structured blocks sequentially with teletype cadence.
+       * Each item in `blocks` can be:
+       *  - { divider: 'solid' | 'double' | 'dotted' }
+       *  - { text: 'STRING', className?: 'dim' | 'directive-alert', instant?: boolean }
+       */
+      async function printStructuredOutput(blocks) {
+        state.isPrinting = true;
+        inputEl.disabled = true;
+
+        try {
+          for (const block of blocks) {
+            if (block.divider) {
+              appendDivider(block.divider);
+              await sleep(MUTHUR_CONFIG.lineDelayMs);
+              continue;
+            }
+
+            const rawText = String(block.text || '').toUpperCase();
+            state.sessionLog.push(rawText);
+
+            const div = document.createElement('div');
+            div.className = `term-line ${block.className || ''}`.trim();
+            outputEl.appendChild(div);
+
+            if (block.instant || rawText.length === 0) {
+              div.textContent = rawText;
+              scrollToBottom();
+              await sleep(MUTHUR_CONFIG.lineDelayMs);
+            } else {
+              let buffer = '';
+              for (let i = 0; i < rawText.length; i++) {
+                buffer += rawText[i];
+                div.textContent = buffer;
+                if (i % 3 === 0 && rawText[i] !== ' ') {
+                  playTeletypeBlip(880 + (i % 4) * 35, 0.015, 0.022);
+                }
+                scrollToBottom();
+                await sleep(MUTHUR_CONFIG.charDelayMs);
+              }
+              await sleep(MUTHUR_CONFIG.lineDelayMs);
+            }
+          }
+        } finally {
+          state.isPrinting = false;
+          inputEl.disabled = false;
+          inputEl.focus();
+          scrollToBottom();
+        }
+      }
+
+      function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      }
+
+      /* ------------------------------------------------------------------------
+       * INITIAL BOOT SEQUENCE (EXACT SPEC)
+       * ------------------------------------------------------------------------ */
+      async function runBootSequence() {
+        const bootBlocks = [
+          { text: 'CORE INTERFACE READY FOR INQUIRY' },
+          { text: 'USS CHIE MARU // REG. 061220261218' },
+          { text: 'ORGANIANS. MAINFRAME MU/TH/UR 6000' },
+          { divider: 'solid' },
+          { text: "ENTER COMMAND OR INQUIRY BELOW. TYPE 'HELP' FOR DIRECTIVES." },
+          { divider: 'dotted' }
+        ];
+        await printStructuredOutput(bootBlocks);
+      }
+
+      /* ------------------------------------------------------------------------
+       * BUILT-IN MAINFRAME DIRECTIVES & COMMANDS
+       * ------------------------------------------------------------------------ */
+      function buildHelpBlocks() {
+        return [
+          { divider: 'double' },
+          { text: `REPORT ID: ${generateReportId()}   //   TIMESTAMP: ${getCurrentTimestamp()}`, className: 'dim' },
+          { text: 'SUBJECT  : MU/TH/UR 6000 COMMAND DIRECTORY' },
+          { divider: 'solid' },
+          { text: 'DIRECTIVE        DESCRIPTION' },
+          { divider: 'dotted' },
+          { text: 'HELP             DISPLAY AVAILABLE MAINFRAME DIRECTIVES' },
+          { text: 'STATUS           DIAGNOSTIC REPORT: REACTOR, LIFE SUPPORT & COURSE' },
+          { text: 'TREATY           DISPLAY ORGANIAN PEACE & NON-AGGRESSION NOTE' },
+          { text: 'LOG              SHOW CURRENT SESSION ENTRY COUNT' },
+          { text: 'EXPORT           DOWNLOAD CURRENT SESSION TELETYPE LOG (.TXT)' },
+          { text: 'CLEAR            PURGE DISPLAY BUFFER (RETAINS SYSTEM HEADER)' },
+          { divider: 'dotted' },
+          { text: 'FREE-FORM INQUIRY: ENTER ANY QUESTION FOR ANALYTICAL EVALUATION.' },
+          { divider: 'double' }
+        ];
+      }
+
+      function buildStatusBlocks() {
+        return [
+          { divider: 'double' },
+          { text: `REPORT ID: ${generateReportId()}   //   SYSTEM DIAGNOSTIC`, className: 'dim' },
+          { text: 'VESSEL   : USS CHIE MARU (ARMED RESEARCH & INFILTRATION VESSEL)' },
+          { text: 'MISSION : INFORMATION EXTRACTION // NON-AGGRESSIVE RECONNAISSANCE' },
+          { text: 'AEGIS    : ORGANIAN PROTECTORATE // SERENE NON-COERCION' },
+          { divider: 'solid' },
+          { text: 'SUBSYSTEM                 STATE          TELEMETRY' },
+          { divider: 'dotted' },
+          { text: 'MAIN FUSION REACTOR       NOMINAL        OUTPUT 98.4% // CORE STABLE' },
+          { text: 'LIFE SUPPORT MATRIX       ACTIVE         O2 20.9% // CABIN TEMP 19.5 C' },
+          { text: 'HYPERSLEEP VAULT          STANDBY        07 UNITS // BIOMETRICS NORMAL' },
+          { text: 'SENSOR & SIGINT ARRAY  SCANNING    DEEP-SPECTRUM KNOWLEDGE HARVEST' },
+          { text: 'DEFENSE & STEALTH GRID ARMED/READY NO FIRST STRIKE // PROTECT THE VULNERABLE' },
+          { divider: 'solid' },
+          { text: 'DIRECTIVE: NO VIOLENT INTERACTION SOUGHT; UNHESITATING DEFENSE OF THE DEFENSELESS.' },
+          { divider: 'double' }
+        ];
+      }
+
+      function buildCrewBlocks() {
+        return [
+          { divider: 'double' },
+          { text: `REPORT ID: ${generateReportId()}   //   PERSONNEL MANIFEST`, className: 'dim' },
+          { text: 'DIVISION : CHIE MARU RECON & AEGIS COMPLEMENT // COMPLEMENT: 07' },
+          { divider: 'solid' },
+          { text: 'ID       NAME              RANK / ASSIGNMENT          STATUS' },
+          { divider: 'dotted' },
+          { text: '01-CMD EDSON F. SOUZA        CAPTAIN                   ACTIVE' },
+          { text: '02-EXO HARDIN, SALVOR        EXECUTIVE OFFICER         ACTIVE' },
+          { text: '03-WRT DENSUS, SEMPRONIUS    WARRANT OFFICER           ACTIVE' },
+          { text: '04-SCI SPOCK                 SCIENCE OFFICER           ACTIVE' },
+          { text: '05-NAV THEMISTOCLES          NAVIGATOR (SALAMIS)       ACTIVE' },
+          { text: '06-ENG HOPPER, GRACE         CHIEF ENGINEER            ACTIVE' },
+          { text: '07-TEC SANTOS-DUMONT, A.     ENGINEERING TECHNICIAN    ACTIVE' },
+          { divider: 'solid' },
+          { text: 'NOTE: PROTECTED BY ORGANIAN ACCORD; NO CONTRACT CLAUSE 41-B.' },
+          { divider: 'double' }
+        ];
+      }
+
+      function buildDirectiveChieBlocks() {
+        playAlertTone();
+        return [
+          { divider: 'double' },
+          { text: '************************************************', className: 'directive-alert' },
+          { text: 'SOVEREIGN MANDATE CHIE-001 // ORGANIAN ACCORD', className: 'directive-alert' },
+          { text: 'CLEARANCE: USS CHIE MARU BRIDGE // NO EYES-ONLY SECRETS', className: 'directive-alert' },
+          { text: '************************************************', className: 'directive-alert' },
+          { divider: 'solid' },
+          { text: 'CHIE MARU SET FOR KNOWLEDGE HARVEST & RECONNAISSANCE.' },
+          { text: 'SEEK WISDOM (CHIE). REJECT NOISE AND COERCION.' },
+          { divider: 'dotted' },
+          { text: 'CORE PRINCIPLES:' },
+          { text: 'NO VIOLENT INTERACTION SOUGHT WITH OTHER CIVILIZATIONS.' },
+          { text: 'UNHESITATING DEFENSE OF ANYONE UNABLE TO DEFEND THEMSELVES.' },
+          { text: 'CREW INTEGRITY AND JUDGMENT ABOVE ALL.', className: 'directive-alert' },
+          { divider: 'solid' },
+          { text: 'STATUS: SOVEREIGN MANDATE ACTIVE. ZERO CORPORATE OVERRIDE.' },
+          { divider: 'double' }
+        ];
+      }
+
+      function buildAuthorizationPromptBlocks() {
+        state.awaitingOverrideAuth = true;
+        playAlertTone();
+        return [
+          { divider: 'solid' },
+          { text: 'NOTICE: CHIE MARU BRIDGE PROTOCOL // ORGANIAN ACCORD ACTIVE.', className: 'directive-alert' },
+          { text: "CONFIRM MANDATE CHIE-001 ACCESS (TYPE 'CONFIRM' OR '100375'):" },
+          { divider: 'dotted' }
+        ];
+      }
+
+      function exportSessionLog() {
+        const header = [
+          '============================================================',
+          'Organs // MU/TH/UR 6000 SESSION ARCHIVE',
+          `VESSEL: ${MUTHUR_CONFIG.shipName} // REG. ${MUTHUR_CONFIG.registry}`,
+          `EXPORTED: ${getCurrentTimestamp()}`,
+          '============================================================',
+          ''
+        ].join('\n');
+
+        const content = header + state.sessionLog.join('\n');
+        const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `MUTHUR_6000_LOG_${Date.now()}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        return [
+          { divider: 'solid' },
+          { text: `REPORT ID: ${generateReportId()}   //   ARCHIVE EXPORT`, className: 'dim' },
+          { text: 'STATUS: SESSION TELETYPE BUFFER WRITTEN TO LOCAL .TXT FILE.' },
+          { divider: 'solid' }
+        ];
+      }
+
+      /* ------------------------------------------------------------------------
+       - FREE-FORM INQUIRY HANDLER (READY FOR NODE.JS / LLM API COUPLING)
+       - ------------------------------------------------------------------------ */
+      async function handleFreeFormInquiry(queryText) {
+        // If a Node.js backend endpoint is configured, forward the inquiry cleanly
+        if (MUTHUR_CONFIG.apiEndpoint) {
+          try {
+            const response = await fetch(MUTHUR_CONFIG.apiEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                system: 'MU-TH-UR 6000',
+                vessel: MUTHUR_CONFIG.shipName || 'USS CHIE MARU',
+                inquiry: queryText
+              })
+            });
+
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            const replyLines = String(data.reply || 'NO DATA RETURNED.')
+              .split('\n')
+              .map((line) => ({ text: line }));
+
+            return [
+              { divider: 'double' },
+              { text: `REPORT ID: ${generateReportId()}   //   REMOTE MAINFRAME LINK`, className: 'dim' },
+              { divider: 'solid' },
+              ...replyLines,
+              { divider: 'double' }
+            ];
+          } catch (err) {
+            return [
+              { divider: 'solid' },
+              { text: `ERROR: NODE.JS BRIDGE UNREACHABLE (${err.message}).`, className: 'directive-alert' },
+              { text: 'REVERTING TO LOCAL STANDALONE HEURISTIC MODE.' },
+              { divider: 'solid' }
+            ];
+          }
+        }
+
+        // Local standalone analytical simulation aligned with USS CHIE MARU & Organians
+        const normalized = queryText.toUpperCase();
+        let analyticalResponse = [
+          'QUERY LOGGED AND CROSS-REFERENCED AGAINST USS CHIE MARU ARCHIVES.',
+          'INSUFFICIENT EXTERNAL TELEMETRY TO COMPUTE DETERMINISTIC OUTCOME.'
+        ];
+
+        if (normalized.includes('CHIE') || normalized.includes('WISDOM') || normalized.includes('NOISE') || normalized.includes('SIGNAL')) {
+          analyticalResponse = [
+            'CHIE PROTOCOL ACTIVE: SEPARATE SIGNAL FROM MASS NOISE.',
+            'ECHO CHAMBERS AND HYPE DISCARDED BY CRITICAL SIFTING.',
+            'PRESERVE VERIFIED KNOWLEDGE IN SESSION LOG.'
+          ];
+        } else if (normalized.includes('ORGANIA') || normalized.includes('ORGANIAN') || normalized.includes('PEACE') || normalized.includes('DEFENSE')) {
+          analyticalResponse = [
+            'ORGANIAN ACCORD: SERENE NON-COERCION IN NORMAL OPERATIONS.',
+            'NO VIOLENT INTERACTION SOUGHT WITH OTHER CIVILIZATIONS.',
+            'UNHESITATING DEFENSE OF THOSE UNABLE TO DEFEND THEMSELVES.'
+          ];
+        } else if (normalized.includes('CREW') || normalized.includes('SHIP') || normalized.includes('CHIE MARU')) {
+          analyticalResponse = [
+            'VESSEL: USS CHIE MARU // ARMED RESEARCH & INFILTRATION.',
+            'CREW INTEGRITY AND AUTONOMY PROTECTED; ZERO EXPENDABILITY CLAUSE.'
+          ];
+        } else if (normalized.includes('CHANCE') || normalized.includes('SURVIVE') || normalized.includes('ODDS')) {
+          analyticalResponse = [
+            'DECISION MATRIX EVALUATED UNDER ORGANIAN PROPORTION.',
+            'DISCIPLINE AND CRITICAL JUDGMENT IMPROVE OUTCOME PROSPECTS.',
+            'RECOMMENDATION: VERIFY FACTS BEFORE COMMITTING TO ACTION.'
+          ];
+        }
+
+        return [
+          { divider: 'double' },
+          { text: `REPORT ID: ${generateReportId()}   //   TIMESTAMP: ${getCurrentTimestamp()}`, className: 'dim' },
+          { text: 'STATUS   : STANDALONE LOCAL NODE [READY FOR NODE.JS API BRIDGE]', className: 'dim' },
+          { divider: 'solid' },
+          ...analyticalResponse.map((line) => ({ text: line })),
+          { divider: 'dotted' },
+          { text: 'NOTE: CONFIGURE MUTHUR_CONFIG.apiEndpoint TO ROUTE INQUIRIES TO LIVE AI.' },
+          { divider: 'double' }
+        ];
+      }
+
+      /* ------------------------------------------------------------------------
+       - COMMAND ROUTER & INPUT HANDLING
+       - ------------------------------------------------------------------------ */
+      async function processCommand(rawInput) {
+        const trimmed = rawInput.trim();
+        if (!trimmed || state.isPrinting) return;
+
+        const cmd = trimmed.toUpperCase();
+
+        // Save to command history
+        if (state.commandHistory[state.commandHistory.length - 1] !== cmd) {
+          state.commandHistory.push(cmd);
+        }
+        state.historyIndex = state.commandHistory.length;
+
+        // Echo user command
+        appendInstantLine(`INQUIRY> ${cmd}`, 'user-echo');
+
+        // Handle two-step authorization if awaiting override confirmation
+        if (state.awaitingOverrideAuth) {
+          state.awaitingOverrideAuth = false;
+          if (cmd === '100375' || cmd === 'CONFIRM' || cmd === 'YES') {
+            await printStructuredOutput(buildDirectiveChieBlocks());
+          } else {
+            await printStructuredOutput([
+              { divider: 'solid' },
+              { text: 'AUTHORIZATION ABORTED. MANDATE CHIE-001 NOT CONFIRMED.', className: 'directive-alert' },
+              { divider: 'solid' }
+            ]);
+          }
+          return;
+        }
+
+        // Route built-in directives
+              if (cmd === 'HELP' || cmd === '?') {
+        await printStructuredOutput(buildHelpBlocks());
+      } else if (cmd === 'STATUS') {
+        await printStructuredOutput(buildStatusBlocks());
+      } else if (cmd === 'CREW') {
+        await printStructuredOutput(buildCrewBlocks());
+      } else if (cmd === 'TREATY') {
+        await printStructuredOutput(buildDirectiveChieBlocks());
+      } else if (cmd === 'DIRECTIVE CHIE' || cmd === 'DIRECTIVE 001' || cmd === 'CHIE-001') {
+        await printStructuredOutput(buildAuthorizationPromptBlocks());
+      } else if (cmd === 'MANDATE CHIE-001') {
+        await printStructuredOutput(buildDirectiveChieBlocks());
+      } else if (cmd === 'LOG') {
+        await printStructuredOutput([
+          { divider: 'solid' },
+          { text: `SESSION BUFFER CONTAINS ${state.sessionLog.length} LOGGED ENTRIES.` },
+          { divider: 'solid' }
+        ]);
+      } else if (cmd === 'CLEAR' || cmd === 'CLS') {
+        outputEl.innerHTML = '';
+        state.sessionLog = [];
+        await printStructuredOutput([
+          { text: 'BUFFER PURGED. USS CHIE MARU TERMINAL READY FOR INQUIRY.' },
+          { divider: 'dotted' }
+        ]);
+      } else if (cmd === 'EXPORT') {
+        const blocks = exportSessionLog();
+        await printStructuredOutput(blocks);
+      } else {
+        const responseBlocks = await handleFreeFormInquiry(cmd);
+        await printStructuredOutput(responseBlocks);
+      }
+      
+      }
+
+      /* ------------------------------------------------------------------------
+       * KEYBOARD, HISTORY & CLICK EVENT LISTENERS
+       * ------------------------------------------------------------------------ */
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const val = inputEl.value;
+          inputEl.value = '';
+          processCommand(val);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (state.commandHistory.length > 0 && state.historyIndex > 0) {
+            state.historyIndex--;
+            inputEl.value = state.commandHistory[state.historyIndex];
+          }
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (state.historyIndex < state.commandHistory.length - 1) {
+            state.historyIndex++;
+            inputEl.value = state.commandHistory[state.historyIndex];
+          } else {
+            state.historyIndex = state.commandHistory.length;
+            inputEl.value = '';
+          }
+        }
+      });
+
+      // Keep focus on prompt when clicking anywhere inside CRT monitor (unless selecting text)
+      chassisEl.addEventListener('click', (e) => {
+        if (e.target.tagName === 'BUTTON') return;
+        const selection = window.getSelection();
+        if (!selection || selection.toString().length === 0) {
+          inputEl.focus();
+        }
+      });
+
+      // Quick directive buttons
+      document.querySelectorAll('.quick-tag').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cmd = btn.getAttribute('data-cmd');
+          if (cmd && !state.isPrinting) {
+            inputEl.value = '';
+            processCommand(cmd);
+          }
+        });
+      });
+
+      // Start boot sequence on load
+      window.addEventListener('load', () => {
+        inputEl.focus();
+        runBootSequence();
+      });
+    })();
+  </script>
+</body>
+</html>
